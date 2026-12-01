@@ -20,6 +20,12 @@ classifiers = [
 python = ">=3.10,<3.15"
 prefect = "^3.2.0"
 click = "^8.1.0"
+# Prefect relies on SQLAlchemy's asyncio support, which needs greenlet.
+# Before 2.0.44, SQLAlchemy caps greenlet to older Python versions
+# (python_version < "3.13" in 2.0.35/2.0.36), so Poetry skips greenlet on
+# Python 3.13+ and the Prefect server fails with:
+# ValueError: the greenlet library is required to use this function.
+sqlalchemy = { version = ">=2.0.44,<3.0.0", extras = ["asyncio"] }
 
 
 [tool.poetry.scripts]
