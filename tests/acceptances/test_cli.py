@@ -32,7 +32,7 @@ def test_deploy_should_discover_deployments_of_flows():
         assert 'myflow3 (name:main, interval:60)\n' in result.output
 
 
-def test_deploy_should_expose_pending_and_late_cleanup_options():
+def test_deploy_should_expose_pending_running_and_late_cleanup_options():
     # Arrange
     runner = CliRunner()
 
@@ -42,17 +42,18 @@ def test_deploy_should_expose_pending_and_late_cleanup_options():
     # Assert
     assert result.exit_code == 0
     assert '--clean-pending / --no-clean-pending' in result.output
+    assert '--cancel-running / --no-cancel-running' in result.output
     assert '--cancel-late / --no-cancel-late' in result.output
 
 
 @pytest.mark.filterwarnings("ignore:A flow named")
-def test_deploy_should_cancel_or_keep_pending_and_late_runs_according_to_flags():
+def test_deploy_should_cancel_or_keep_pending_running_and_late_runs_according_to_flags():
     import datetime
     import uuid
 
     from prefect import flow
     from prefect.client.orchestration import get_client
-    from prefect.states import Pending, Scheduled
+    from prefect.states import Pending, Running, Scheduled
 
     def create_probe_flow_runs():
         @flow(name=f"probe_{uuid.uuid4().hex[:8]}")
@@ -62,6 +63,9 @@ def test_deploy_should_cancel_or_keep_pending_and_late_runs_according_to_flags()
         with get_client(sync_client=True) as client:
             pending = client.create_flow_run(probe, name="probe-pending")
             client.set_flow_run_state(pending.id, Pending(), force=True)
+
+            running = client.create_flow_run(probe, name="probe-running")
+            client.set_flow_run_state(running.id, Running(), force=True)
 
             late = client.create_flow_run(probe, name="probe-late")
             client.set_flow_run_state(
@@ -73,7 +77,7 @@ def test_deploy_should_cancel_or_keep_pending_and_late_runs_according_to_flags()
                 force=True,
             )
 
-            return pending.id, late.id
+            return pending.id, running.id, late.id
 
     def read_state_type(flow_run_id):
         with get_client(sync_client=True) as client:
@@ -84,15 +88,16 @@ def test_deploy_should_cancel_or_keep_pending_and_late_runs_according_to_flags()
             # Arrange
             cwd = os.getcwd()
             runner = CliRunner()
-            pending_id, late_id = create_probe_flow_runs()
+            pending_id, running_id, late_id = create_probe_flow_runs()
 
             # Act
-            result = runner.invoke(cli, ['deploy', '--no-clean-pending', '--no-cancel-late',
-                                         os.path.join(cwd, 'fake_flow.py')])
+            result = runner.invoke(cli, ['deploy', '--no-clean-pending', '--no-cancel-running',
+                                         '--no-cancel-late', os.path.join(cwd, 'fake_flow.py')])
 
             # Assert
             assert result.exit_code == 0
             assert read_state_type(pending_id) == 'PENDING'
+            assert read_state_type(running_id) == 'RUNNING'
             assert read_state_type(late_id) == 'SCHEDULED'
 
             # Act
@@ -101,6 +106,7 @@ def test_deploy_should_cancel_or_keep_pending_and_late_runs_according_to_flags()
             # Assert
             assert result.exit_code == 0
             assert read_state_type(pending_id) == 'CANCELLED'
+            assert read_state_type(running_id) == 'CANCELLED'
             assert read_state_type(late_id) == 'CANCELLED'
 
 

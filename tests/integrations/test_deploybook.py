@@ -12,11 +12,11 @@ ROOT_DIR = os.path.realpath(os.path.join(__file__, '..', '..', '..'))
 
 def _create_probe_flow_runs():
     """
-    Create one PENDING run and one Late run through the real Prefect API.
+    Create one PENDING, one RUNNING and one Late run through the real Prefect API.
     """
     from prefect import flow
     from prefect.client.orchestration import get_client
-    from prefect.states import Pending, Scheduled
+    from prefect.states import Pending, Running, Scheduled
 
     @flow(name=f"probe_{uuid.uuid4().hex[:8]}")
     def probe():
@@ -25,6 +25,9 @@ def _create_probe_flow_runs():
     with get_client(sync_client=True) as client:
         pending = client.create_flow_run(probe, name="probe-pending")
         client.set_flow_run_state(pending.id, Pending(), force=True)
+
+        running = client.create_flow_run(probe, name="probe-running")
+        client.set_flow_run_state(running.id, Running(), force=True)
 
         late = client.create_flow_run(probe, name="probe-late")
         client.set_flow_run_state(
@@ -36,7 +39,7 @@ def _create_probe_flow_runs():
             force=True,
         )
 
-        return pending.id, late.id
+        return pending.id, running.id, late.id
 
 
 def _read_state_type(flow_run_id):
@@ -76,7 +79,7 @@ def test_deploy_should_list_deployments_of_flows_for_prefect():
 
 
 @pytest.mark.filterwarnings("ignore:A flow named")
-def test_deploy_should_cancel_pending_and_late_flow_runs():
+def test_deploy_should_cancel_pending_running_and_late_flow_runs():
     with fixtup.up('prefect'):
         with fixtup.up('fake_flow'):
             # Arrange
@@ -85,13 +88,14 @@ def test_deploy_should_cancel_pending_and_late_flow_runs():
             cwd = os.getcwd()
             sys.path.insert(0, cwd)
             deploybook.import_path(os.path.join(cwd, 'fake_flow.py'))
-            pending_id, late_id = _create_probe_flow_runs()
+            pending_id, running_id, late_id = _create_probe_flow_runs()
 
             # Act
             deploybook.deploy()
 
             # Assert
             assert _read_state_type(pending_id) == 'CANCELLED'
+            assert _read_state_type(running_id) == 'CANCELLED'
             assert _read_state_type(late_id) == 'CANCELLED'
 
 
@@ -105,11 +109,12 @@ def test_deploy_should_keep_flow_runs_when_cleanup_is_disabled():
             cwd = os.getcwd()
             sys.path.insert(0, cwd)
             deploybook.import_path(os.path.join(cwd, 'fake_flow.py'))
-            pending_id, late_id = _create_probe_flow_runs()
+            pending_id, running_id, late_id = _create_probe_flow_runs()
 
             # Act
-            deploybook.deploy(clean_pending=False, cancel_late=False)
+            deploybook.deploy(clean_pending=False, cancel_running=False, cancel_late=False)
 
             # Assert
             assert _read_state_type(pending_id) == 'PENDING'
+            assert _read_state_type(running_id) == 'RUNNING'
             assert _read_state_type(late_id) == 'SCHEDULED'

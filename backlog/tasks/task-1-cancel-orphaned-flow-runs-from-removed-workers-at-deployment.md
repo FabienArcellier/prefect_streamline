@@ -3,10 +3,10 @@ id: task-1
 depends: []
 flags:
   researched: true
-  planned: false
-  implemented: false
-  reviewed: false
-  done: false
+  planned: true
+  implemented: true
+  reviewed: true
+  done: true
 ---
 
 ## Description
@@ -40,13 +40,13 @@ Deployments are the only lifecycle event this library controls, so the three cle
 
 ### Todo
 
-- [ ] Create `src/prefect_streamline/core/flowrun.py` with a private paging helper (raw page length drives the offset, so client-side pool filtering never truncates the scan), `cancel_pending_flow_runs(client, work_pool_names: Optional[Iterable[str]] = None) -> List[UUID]`, `cancel_running_flow_runs(...) -> List[UUID]`, `cancel_late_flow_runs(...) -> List[UUID]` and `clean_flow_runs(client, work_pool_names=None, clean_pending=True, cancel_running=True, cancel_late=True) -> List[UUID]`. Each function filters on `state.type`, re-reads the run before cancelling, transitions to `Cancelled(name="Cancelled", message=...)` with `force=True`, and skips and logs a run that left the targeted state. Messages: `...PENDING run cleared at deployment`, `...running run cleared at deployment`, `...late run cleared at deployment`. `clean_flow_runs` runs PENDING first, then RUNNING, then Late, and logs `cancelled PENDING flow run {id}` / `cancelled running flow run {id}` / `cancelled late flow run {id}`. No age condition.
-- [ ] Call `clean_flow_runs` from `deploy(book, timeout=60000, clean_pending=True, cancel_running=True, cancel_late=True)` after the health check and before the `deployment.apply()` loop, through `get_client(sync_client=True)`, with the pool set collected from `book.deploy_flows`; the set keeps `None` when a flow declares no pool, so the default pool is managed like the named pools. Open the client only when at least one cleanup is enabled.
-- [ ] Add the unit tests in `tests/units/core/test_flowrun.py` with a recording fake client covering: PENDING, RUNNING and Late selection and forced cancellation, other-pool runs kept, other states untouched, pagination of 201 runs, race skip when the re-read shows another state, Late name filter, PENDING-before-RUNNING-before-Late order, every `clean_pending`/`cancel_running`/`cancel_late` flag combination.
-- [ ] Add the integration tests in `tests/integrations/test_deploybook.py` with the fixtup `prefect` + `fake_flow` fixtures: runs forced to `PENDING`, `RUNNING` and `Late` before `deploybook.deploy()` end up `CANCELLED`; `deploybook.deploy(clean_pending=False, cancel_running=False, cancel_late=False)` leaves them untouched.
-- [ ] Thread the parameters through `deploybook.deploy(clean_pending=True, cancel_running=True, cancel_late=True)` and add CLI options on `prefect-streamline deploy`: `--clean-pending/--no-clean-pending`, `--cancel-running/--no-cancel-running` and `--cancel-late/--no-cancel-late`, all defaulting on, forwarded to `deploybook.deploy()`.
-- [ ] Add the acceptance test in `tests/acceptances/test_cli.py`: `deploy --help` lists the three options; a CLI `deploy` with the three opt-outs leaves a `PENDING`, a `RUNNING` and a `Late` run untouched, then a default CLI `deploy` cancels them.
-- [ ] Document the three cleanups, the unconditional rule and the opt-out flags in `README.md`.
+- [x] Create `src/prefect_streamline/core/flowrun.py` with a private paging helper (raw page length drives the offset, so client-side pool filtering never truncates the scan), `cancel_pending_flow_runs(client, work_pool_names: Optional[Iterable[str]] = None) -> List[UUID]`, `cancel_running_flow_runs(...) -> List[UUID]`, `cancel_late_flow_runs(...) -> List[UUID]` and `clean_flow_runs(client, work_pool_names=None, clean_pending=True, cancel_running=True, cancel_late=True) -> List[UUID]`. Each function filters on `state.type`, re-reads the run before cancelling, transitions to `Cancelled(name="Cancelled", message=...)` with `force=True`, and skips and logs a run that left the targeted state. Messages: `...PENDING run cleared at deployment`, `...running run cleared at deployment`, `...late run cleared at deployment`. `clean_flow_runs` runs PENDING first, then RUNNING, then Late, and logs `cancelled PENDING flow run {id}` / `cancelled running flow run {id}` / `cancelled late flow run {id}`. No age condition.
+- [x] Call `clean_flow_runs` from `deploy(book, timeout=60000, clean_pending=True, cancel_running=True, cancel_late=True)` after the health check and before the `deployment.apply()` loop, through `get_client(sync_client=True)`, with the pool set collected from `book.deploy_flows`; the set keeps `None` when a flow declares no pool, so the default pool is managed like the named pools. Open the client only when at least one cleanup is enabled.
+- [x] Add the unit tests in `tests/units/core/test_flowrun.py` with a recording fake client covering: PENDING, RUNNING and Late selection and forced cancellation, other-pool runs kept, other states untouched, pagination of 201 runs, race skip when the re-read shows another state, Late name filter, PENDING-before-RUNNING-before-Late order, every `clean_pending`/`cancel_running`/`cancel_late` flag combination.
+- [x] Add the integration tests in `tests/integrations/test_deploybook.py` with the fixtup `prefect` + `fake_flow` fixtures: runs forced to `PENDING`, `RUNNING` and `Late` before `deploybook.deploy()` end up `CANCELLED`; `deploybook.deploy(clean_pending=False, cancel_running=False, cancel_late=False)` leaves them untouched.
+- [x] Thread the parameters through `deploybook.deploy(clean_pending=True, cancel_running=True, cancel_late=True)` and add CLI options on `prefect-streamline deploy`: `--clean-pending/--no-clean-pending`, `--cancel-running/--no-cancel-running` and `--cancel-late/--no-cancel-late`, all defaulting on, forwarded to `deploybook.deploy()`.
+- [x] Add the acceptance test in `tests/acceptances/test_cli.py`: `deploy --help` lists the three options; a CLI `deploy` with the three opt-outs leaves a `PENDING`, a `RUNNING` and a `Late` run untouched, then a default CLI `deploy` cancels them.
+- [x] Document the three cleanups, the unconditional rule and the opt-out flags in `README.md`.
 
 Every todo ends on its Test Plan entry passing.
 

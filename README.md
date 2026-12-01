@@ -57,15 +57,19 @@ prefect-streamline deploy --discover src/myapp
 Before applying the deployments, `prefect-streamline deploy` cancels the flow runs left behind in the work pools declared in the deploy book:
 
 * every `PENDING` flow run, without age condition. A run whose worker died before reporting a state stays `PENDING` forever and keeps consuming a concurrency slot, which can stall the whole pool.
+* every `RUNNING` flow run, without age condition. A run still executing was submitted before the restart and still holds a concurrency slot needed by the new worker.
 * every `Late` flow run, without age condition. A late run already missed its scheduled start and Prefect stores no worker on it.
 
 Cancelled runs are not replayed. The deployment schedules the intervals that follow the restart; a backfill needs a manual recreation.
 
-Both cleanups are enabled by default. Skip one of them when needed:
+The three cleanups are enabled by default. Skip one of them when needed:
 
 ```bash
 # keep the PENDING runs
 prefect-streamline deploy --no-clean-pending myapp/flow.py
+
+# keep the RUNNING runs
+prefect-streamline deploy --no-cancel-running myapp/flow.py
 
 # keep the Late runs
 prefect-streamline deploy --no-cancel-late myapp/flow.py

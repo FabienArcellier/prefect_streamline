@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from prefect.client.schemas.filters import FlowRunFilter
 from prefect.client.schemas.objects import FlowRun, StateType
-from prefect.states import Pending, Running, Scheduled, State
+from prefect.states import Completed, Pending, Running, Scheduled, State
 
 from prefect_streamline.core import flowrun
 
@@ -125,6 +125,40 @@ def test_cancel_pending_flow_runs_should_skip_a_run_that_left_pending_state():
     assert client.set_calls == []
 
 
+def test_cancel_running_flow_runs_should_cancel_every_running_run_of_managed_pools():
+    # Arrange
+    running = _flow_run(Running())
+    foreign = _flow_run(Running(), work_pool_name="pool.other")
+    pending = _flow_run(Pending())
+    client = RecordingClient([running, foreign, pending])
+
+    # Act
+    cancelled = flowrun.cancel_running_flow_runs(client, ["pool.process"])
+
+    # Assert
+    assert cancelled == [running.id]
+    flow_run_id, state, force = client.set_calls[0]
+    assert flow_run_id == running.id
+    assert state.type == StateType.CANCELLED
+    assert state.name == "Cancelled"
+    assert state.message == flowrun.RUNNING_MESSAGE
+    assert force is True
+
+
+def test_cancel_running_flow_runs_should_skip_a_run_that_left_running_state():
+    # Arrange
+    running = _flow_run(Running())
+    completed = _flow_run(Completed(), flow_run_id=running.id)
+    client = RecordingClient([running], current_states={running.id: completed})
+
+    # Act
+    cancelled = flowrun.cancel_running_flow_runs(client, ["pool.process"])
+
+    # Assert
+    assert cancelled == []
+    assert client.set_calls == []
+
+
 def test_cancel_late_flow_runs_should_cancel_only_late_runs_of_managed_pools():
     # Arrange
     late = _flow_run(Scheduled(name="Late"))
@@ -144,57 +178,145 @@ def test_cancel_late_flow_runs_should_cancel_only_late_runs_of_managed_pools():
     assert force is True
 
 
-def test_clean_flow_runs_should_cancel_pending_before_late():
+def test_clean_flow_runs_should_cancel_pending_then_running_then_late():
     # Arrange
     pending = _flow_run(Pending())
+    running = _flow_run(Running())
     late = _flow_run(Scheduled(name="Late"))
-    client = RecordingClient([pending, late])
+    client = RecordingClient([pending, running, late])
 
     # Act
     cancelled = flowrun.clean_flow_runs(client, ["pool.process"])
 
     # Assert
-    assert cancelled == [pending.id, late.id]
+    assert cancelled == [pending.id, running.id, late.id]
     assert client.read_filters[0].state.type.any_ == [StateType.PENDING]
-    assert client.read_filters[1].state.type.any_ == [StateType.SCHEDULED]
-    assert client.read_filters[1].state.name.any_ == ["Late"]
-    assert [call[0] for call in client.set_calls] == [pending.id, late.id]
+    assert client.read_filters[1].state.type.any_ == [StateType.RUNNING]
+    assert client.read_filters[2].state.type.any_ == [StateType.SCHEDULED]
+    assert client.read_filters[2].state.name.any_ == ["Late"]
+    assert [call[0] for call in client.set_calls] == [pending.id, running.id, late.id]
 
 
 def test_clean_flow_runs_should_skip_pending_when_clean_pending_is_disabled():
     # Arrange
     pending = _flow_run(Pending())
+    running = _flow_run(Running())
     late = _flow_run(Scheduled(name="Late"))
-    client = RecordingClient([pending, late])
+    client = RecordingClient([pending, running, late])
 
     # Act
     cancelled = flowrun.clean_flow_runs(client, ["pool.process"], clean_pending=False)
 
     # Assert
-    assert cancelled == [late.id]
-    assert [call[0] for call in client.set_calls] == [late.id]
+    assert cancelled == [running.id, late.id]
+    assert [call[0] for call in client.set_calls] == [running.id, late.id]
+
+
+def test_clean_flow_runs_should_skip_running_when_cancel_running_is_disabled():
+    # Arrange
+    pending = _flow_run(Pending())
+    running = _flow_run(Running())
+    late = _flow_run(Scheduled(name="Late"))
+    client = RecordingClient([pending, running, late])
+
+    # Act
+    cancelled = flowrun.clean_flow_runs(client, ["pool.process"], cancel_running=False)
+
+    # Assert
+    assert cancelled == [pending.id, late.id]
+    assert [call[0] for call in client.set_calls] == [pending.id, late.id]
 
 
 def test_clean_flow_runs_should_skip_late_when_cancel_late_is_disabled():
     # Arrange
     pending = _flow_run(Pending())
+    running = _flow_run(Running())
     late = _flow_run(Scheduled(name="Late"))
-    client = RecordingClient([pending, late])
+    client = RecordingClient([pending, running, late])
 
     # Act
     cancelled = flowrun.clean_flow_runs(client, ["pool.process"], cancel_late=False)
 
     # Assert
+    assert cancelled == [pending.id, running.id]
+    assert [call[0] for call in client.set_calls] == [pending.id, running.id]
+
+
+def test_clean_flow_runs_should_cancel_only_late_when_pending_and_running_are_disabled():
+    # Arrange
+    pending = _flow_run(Pending())
+    running = _flow_run(Running())
+    late = _flow_run(Scheduled(name="Late"))
+    client = RecordingClient([pending, running, late])
+
+    # Act
+    cancelled = flowrun.clean_flow_runs(
+        client,
+        ["pool.process"],
+        clean_pending=False,
+        cancel_running=False,
+    )
+
+    # Assert
+    assert cancelled == [late.id]
+    assert [call[0] for call in client.set_calls] == [late.id]
+    assert len(client.read_filters) == 1
+
+
+def test_clean_flow_runs_should_cancel_only_running_when_pending_and_late_are_disabled():
+    # Arrange
+    pending = _flow_run(Pending())
+    running = _flow_run(Running())
+    late = _flow_run(Scheduled(name="Late"))
+    client = RecordingClient([pending, running, late])
+
+    # Act
+    cancelled = flowrun.clean_flow_runs(
+        client,
+        ["pool.process"],
+        clean_pending=False,
+        cancel_late=False,
+    )
+
+    # Assert
+    assert cancelled == [running.id]
+    assert [call[0] for call in client.set_calls] == [running.id]
+    assert len(client.read_filters) == 1
+
+
+def test_clean_flow_runs_should_cancel_only_pending_when_running_and_late_are_disabled():
+    # Arrange
+    pending = _flow_run(Pending())
+    running = _flow_run(Running())
+    late = _flow_run(Scheduled(name="Late"))
+    client = RecordingClient([pending, running, late])
+
+    # Act
+    cancelled = flowrun.clean_flow_runs(
+        client,
+        ["pool.process"],
+        cancel_running=False,
+        cancel_late=False,
+    )
+
+    # Assert
     assert cancelled == [pending.id]
     assert [call[0] for call in client.set_calls] == [pending.id]
+    assert len(client.read_filters) == 1
 
 
-def test_clean_flow_runs_should_do_nothing_when_both_cleanups_are_disabled():
+def test_clean_flow_runs_should_do_nothing_when_all_cleanups_are_disabled():
     # Arrange
     client = RecordingClient([_flow_run(Pending())])
 
     # Act
-    cancelled = flowrun.clean_flow_runs(client, ["pool.process"], clean_pending=False, cancel_late=False)
+    cancelled = flowrun.clean_flow_runs(
+        client,
+        ["pool.process"],
+        clean_pending=False,
+        cancel_running=False,
+        cancel_late=False,
+    )
 
     # Assert
     assert cancelled == []

@@ -2,9 +2,10 @@
 This module cleans the flow runs that a deployment leaves behind in a work pool.
 
 A flow run submitted to a worker stays ``PENDING`` when the worker dies before
-reporting a state. It keeps consuming a concurrency slot forever. A run whose
-scheduled start is missed stays ``Late`` and never executes. Both populations
-are cancelled when a deploy book is applied.
+reporting a state. It keeps consuming a concurrency slot forever. A run still
+``RUNNING`` executes code submitted before the deployment. A run whose scheduled
+start is missed stays ``Late`` and never executes. The three populations are
+cancelled when a deploy book is applied.
 
 >>> from prefect.client.orchestration import get_client
 >>> with get_client(sync_client=True) as client:
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 PAGE_SIZE = 200
 
 PENDING_MESSAGE = "Cancelled by prefect-streamline: PENDING run cleared at deployment"
+RUNNING_MESSAGE = "Cancelled by prefect-streamline: running run cleared at deployment"
 LATE_MESSAGE = "Cancelled by prefect-streamline: late run cleared at deployment"
 
 
@@ -120,6 +122,29 @@ def cancel_pending_flow_runs(
     )
 
 
+def cancel_running_flow_runs(
+        client: "SyncPrefectClient",
+        work_pool_names: PoolNames = None) -> List[UUID]:
+    """
+    Cancel every ``RUNNING`` flow run of the managed work pools.
+    """
+    flow_run_filter = FlowRunFilter(
+        state=FlowRunFilterState(type=FlowRunFilterStateType(any_=[StateType.RUNNING])),
+    )
+    flow_runs = _read_flow_runs(
+        client,
+        flow_run_filter,
+        _managed_pool_names(work_pool_names),
+    )
+
+    return _cancel_flow_runs(
+        client,
+        flow_runs,
+        lambda flow_run: flow_run.state is not None and flow_run.state.type == StateType.RUNNING,
+        RUNNING_MESSAGE,
+    )
+
+
 def cancel_late_flow_runs(
         client: "SyncPrefectClient",
         work_pool_names: PoolNames = None) -> List[UUID]:
@@ -152,14 +177,20 @@ def clean_flow_runs(
         client: "SyncPrefectClient",
         work_pool_names: PoolNames = None,
         clean_pending: bool = True,
+        cancel_running: bool = True,
         cancel_late: bool = True) -> List[UUID]:
     """
-    Cancel the ``PENDING`` runs first, then the ``Late`` runs.
+    Cancel the ``PENDING`` runs first, then the ``RUNNING`` runs, then the ``Late`` runs.
     """
     cancelled: List[UUID] = []
     if clean_pending:
         for flow_run_id in cancel_pending_flow_runs(client, work_pool_names):
             logger.info("cancelled PENDING flow run %s", flow_run_id)
+            cancelled.append(flow_run_id)
+
+    if cancel_running:
+        for flow_run_id in cancel_running_flow_runs(client, work_pool_names):
+            logger.info("cancelled running flow run %s", flow_run_id)
             cancelled.append(flow_run_id)
 
     if cancel_late:

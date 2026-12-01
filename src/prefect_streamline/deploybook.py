@@ -7,8 +7,9 @@ from prefect_streamline.core import deploy as core_deploy, importutils
 _deploy_book = core_deploy.DeployBook()
 
 
-def deploy(clean_pending: bool = True, cancel_late: bool = True) -> None:
-    core_deploy.deploy(_deploy_book, clean_pending=clean_pending, cancel_late=cancel_late)
+def deploy(clean_pending: bool = True, cancel_running: bool = True, cancel_late: bool = True) -> None:
+    core_deploy.deploy(_deploy_book, clean_pending=clean_pending, cancel_running=cancel_running,
+                       cancel_late=cancel_late)
 
 
 def deployment_list() -> List[core_deploy.DeployFlow]:
