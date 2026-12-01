@@ -14,8 +14,13 @@ def cli():
 @click.option('--discover', '-d', is_flag=True, help='discover flows in all submodules')
 @click.option('--list', '-l', '_list', is_flag=True, help='list all the deployments', metavar='list_')
 @click.option('--module', '-m', help='module to look flows in')
+@click.option('--clean-pending/--no-clean-pending', default=True,
+              help='cancel every PENDING flow run of the managed work pools before deploying')
+@click.option('--cancel-late/--no-cancel-late', default=True,
+              help='cancel every Late flow run of the managed work pools before deploying')
 @click.argument('path', nargs=1, required=False)
-def deploy_cmd(discover: bool, _list: bool, module: Optional[str] = None, path: Optional[str] = None):
+def deploy_cmd(discover: bool, _list: bool, module: Optional[str] = None, path: Optional[str] = None,
+               clean_pending: bool = True, cancel_late: bool = True):
     """
     deploy will deploy flow to prefect register with deploybook.register.
 
@@ -46,7 +51,7 @@ def deploy_cmd(discover: bool, _list: bool, module: Optional[str] = None, path: 
         deploybook.import_path(path, discover=discover)
 
     if _list is False:
-        deploybook.deploy()
+        deploybook.deploy(clean_pending=clean_pending, cancel_late=cancel_late)
     else:
         deploys = deploybook.deployment_list()
         for _deploy in deploys:

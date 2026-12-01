@@ -6,6 +6,7 @@ prefect_streamline is an opinionated extension that provides helpers to deploy P
 - [Getting started](#getting-started)
 - [Usage](#usage)
   * [Deploy flows using decorator](#deploy-flows-using-decorator)
+  * [Clean stale flow runs before deploying](#clean-stale-flow-runs-before-deploying)
 - [Latest version](#latest-version)
 - [Developper guideline](#developper-guideline)
   * [Install development environment](#install-development-environment)
@@ -50,6 +51,27 @@ prefect-streamline deploy myapp/flow.py
 # search all flow records in all myapp modules.
 prefect-streamline deploy --discover src/myapp
 ```
+
+### Clean stale flow runs before deploying
+
+Before applying the deployments, `prefect-streamline deploy` cancels the flow runs left behind in the work pools declared in the deploy book:
+
+* every `PENDING` flow run, without age condition. A run whose worker died before reporting a state stays `PENDING` forever and keeps consuming a concurrency slot, which can stall the whole pool.
+* every `Late` flow run, without age condition. A late run already missed its scheduled start and Prefect stores no worker on it.
+
+Cancelled runs are not replayed. The deployment schedules the intervals that follow the restart; a backfill needs a manual recreation.
+
+Both cleanups are enabled by default. Skip one of them when needed:
+
+```bash
+# keep the PENDING runs
+prefect-streamline deploy --no-clean-pending myapp/flow.py
+
+# keep the Late runs
+prefect-streamline deploy --no-cancel-late myapp/flow.py
+```
+
+A flow that declares no work pool runs in the default pool. The default pool is managed as soon as one flow of the deploy book declares no pool.
 
 ## Latest version
 
